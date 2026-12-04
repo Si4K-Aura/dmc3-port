@@ -5,37 +5,78 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var pathInput: EditText
-    private lateinit var result: TextView
+    private lateinit var status: TextView
+    private lateinit var exeGroup: RadioGroup
     private val prefs by lazy { getSharedPreferences("dmc3", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val title = TextView(this).apply { text = "DMC3 Port"; textSize = 28f }
+
         pathInput = EditText(this).apply {
             hint = "/storage/emulated/0/Download/DMC3"
             setText(prefs.getString("game_dir", ""))
         }
         val scan = Button(this).apply { text = "Scan game folder" }
-        result = TextView(this).apply { textSize = 16f }
         scan.setOnClickListener { onScanClicked() }
+
+        exeGroup = RadioGroup(this)
+        exeGroup.setOnCheckedChangeListener { group, checkedId ->
+            val rb = group.findViewById<RadioButton>(checkedId)
+            if (rb != null) prefs.edit().putString("game_exe", rb.text.toString()).apply()
+        }
+
+        val fps = Switch(this).apply {
+            text = "Show FPS"
+            isChecked = prefs.getBoolean("show_fps", false)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("show_fps", on).apply() }
+        }
+
+        val gpuLabel = TextView(this).apply { text = "GPU driver"; textSize = 16f }
+        val gpuGroup = RadioGroup(this)
+        val turnip = RadioButton(this).apply { text = "Turnip"; id = View.generateViewId() }
+        val system = RadioButton(this).apply { text = "System"; id = View.generateViewId() }
+        gpuGroup.addView(turnip)
+        gpuGroup.addView(system)
+        gpuGroup.check(if (prefs.getString("gpu_driver", "Turnip") == "System") system.id else turnip.id)
+        gpuGroup.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putString("gpu_driver", if (checked == system.id) "System" else "Turnip").apply()
+        }
+
+        val start = Button(this).apply { text = "Start" }
+        start.setOnClickListener { onStartClicked() }
+        status = TextView(this).apply { textSize = 16f }
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 96, 48, 48)
             addView(title)
             addView(pathInput)
             addView(scan)
-            addView(result)
+            addView(exeGroup)
+            addView(fps)
+            addView(gpuLabel)
+            addView(gpuGroup)
+            addView(start)
+            addView(status)
         }
         setContentView(ScrollView(this).apply { addView(layout) })
+
+        val granted = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        if (granted && pathInput.text.isNotEmpty()) scanFolder()
     }
 
     private fun onScanClicked() {
@@ -52,24 +93,47 @@ class MainActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             scanFolder()
         } else {
-            result.text = "Storage permission denied"
+            status.text = "Storage permission denied"
         }
     }
 
     private fun scanFolder() {
         val path = pathInput.text.toString().trim()
         val dir = File(path)
+        exeGroup.removeAllViews()
         if (path.isEmpty() || !dir.isDirectory) {
-            result.text = "Folder not found: " + path
+            status.text = "Folder not found: " + path
             return
         }
         prefs.edit().putString("game_dir", path).apply()
         val exes = dir.listFiles { f -> f.isFile && f.name.endsWith(".exe", ignoreCase = true) }
             ?.map { it.name }?.sorted() ?: emptyList()
-        result.text = if (exes.isEmpty()) {
-            "Folder OK but no .exe found (or it cannot be read)"
-        } else {
-            "Found:\n" + exes.joinToString("\n")
+        if (exes.isEmpty()) {
+            status.text = "Folder OK but no .exe found (or it cannot be read)"
+            return
         }
+        val saved = prefs.getString("game_exe", "")
+        var selectedId = -1
+        for (name in exes) {
+            val rb = RadioButton(this).apply { text = name; id = View.generateViewId() }
+            exeGroup.addView(rb)
+            if (name == saved) selectedId = rb.id
+        }
+        if (selectedId != -1) exeGroup.check(selectedId)
+        status.text = "Found " + exes.size + " exe file(s). Select the game exe."
+    }
+
+    private fun onStartClicked() {
+        val dir = prefs.getString("game_dir", "") ?: ""
+        val exe = prefs.getString("game_exe", "") ?: ""
+        if (dir.isEmpty() || exe.isEmpty()) {
+            status.text = "Choose a game folder and an exe first"
+            return
+        }
+        val fps = if (prefs.getBoolean("show_fps", false)) "on" else "off"
+        val gpu = prefs.getString("gpu_driver", "Turnip")
+        status.text = "Ready to launch:\n" + dir + "/" + exe +
+            "\nFPS: " + fps + "\nGPU: " + gpu +
+            "\n\n(The engine is not installed yet, so nothing is started.)"
     }
 }
