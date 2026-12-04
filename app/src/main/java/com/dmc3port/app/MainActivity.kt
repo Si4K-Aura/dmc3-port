@@ -56,6 +56,8 @@ class MainActivity : Activity() {
             prefs.edit().putString("gpu_driver", if (checked == system.id) "System" else "Turnip").apply()
         }
 
+        val test = Button(this).apply { text = "System info + exec test" }
+        test.setOnClickListener { runExecTest() }
         val start = Button(this).apply { text = "Start" }
         start.setOnClickListener { onStartClicked() }
         status = TextView(this).apply { textSize = 16f }
@@ -71,6 +73,7 @@ class MainActivity : Activity() {
             addView(gpuLabel)
             addView(gpuGroup)
             addView(start)
+            addView(test)
             addView(status)
         }
         setContentView(ScrollView(this).apply { addView(layout) })
@@ -135,5 +138,27 @@ class MainActivity : Activity() {
         status.text = "Ready to launch:\n" + dir + "/" + exe +
             "\nFPS: " + fps + "\nGPU: " + gpu +
             "\n\n(The engine is not installed yet, so nothing is started.)"
+    }
+
+    private fun runExecTest() {
+        val sb = StringBuilder()
+        sb.append("Android ").append(android.os.Build.VERSION.RELEASE)
+            .append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
+        sb.append("Kernel ").append(System.getProperty("os.version")).append("\n")
+        sb.append("ABI ").append(android.os.Build.SUPPORTED_ABIS.joinToString()).append("\n")
+        sb.append("targetSdk ").append(applicationInfo.targetSdkVersion).append("\n")
+        try {
+            val dst = File(filesDir, "toybox")
+            File("/system/bin/toybox").copyTo(dst, overwrite = true)
+            dst.setExecutable(true)
+            val p = ProcessBuilder(dst.absolutePath, "echo", "exec-from-app-storage-ok")
+                .redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            val code = p.waitFor()
+            sb.append("exec: ").append(out.trim()).append(" (exit ").append(code).append(")")
+        } catch (e: Exception) {
+            sb.append("exec FAILED: ").append(e.message)
+        }
+        status.text = sb.toString()
     }
 }
