@@ -60,6 +60,8 @@ class MainActivity : Activity() {
         test.setOnClickListener { runExecTest() }
         val glibcBtn = Button(this).apply { text = "glibc test" }
         glibcBtn.setOnClickListener { runGlibcTest() }
+        val engineBtn = Button(this).apply { text = "Install engine pack" }
+        engineBtn.setOnClickListener { installEngine() }
         val start = Button(this).apply { text = "Start" }
         start.setOnClickListener { onStartClicked() }
         status = TextView(this).apply { textSize = 16f }
@@ -77,6 +79,7 @@ class MainActivity : Activity() {
             addView(start)
             addView(test)
             addView(glibcBtn)
+            addView(engineBtn)
             addView(status)
         }
         setContentView(ScrollView(this).apply { addView(layout) })
@@ -195,5 +198,55 @@ class MainActivity : Activity() {
             sb.append("glibc test FAILED: ").append(e.message)
         }
         status.text = sb.toString()
+    }
+
+    private fun installEngine() {
+        status.text = "Downloading engine pack..."
+        Thread {
+            val sb = StringBuilder()
+            try {
+                val url = java.net.URL("https://github.com/Si4K-Aura/dmc3-port/releases/download/engine-v1/engine-glibc-2.44.zip")
+                val conn = url.openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 60000
+                val root = File(filesDir, "engine")
+                root.deleteRecursively()
+                root.mkdirs()
+                var files = 0
+                java.util.zip.ZipInputStream(conn.inputStream).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        val out = File(root, entry.name)
+                        if (out.canonicalPath.startsWith(root.canonicalPath)) {
+                            if (entry.isDirectory) {
+                                out.mkdirs()
+                            } else {
+                                out.parentFile?.mkdirs()
+                                out.outputStream().use { zip.copyTo(it) }
+                                out.setExecutable(true)
+                                files++
+                            }
+                        }
+                        entry = zip.nextEntry
+                    }
+                }
+                val lib = File(root, "lib")
+                val pb = ProcessBuilder(
+                    File(lib, "ld-linux-aarch64.so.1").absolutePath,
+                    "--library-path", lib.absolutePath,
+                    File(root, "bin/getconf").absolutePath, "GNU_LIBC_VERSION"
+                ).redirectErrorStream(true)
+                pb.environment().remove("LD_PRELOAD")
+                pb.environment().remove("LD_LIBRARY_PATH")
+                val p = pb.start()
+                val out = p.inputStream.bufferedReader().readText()
+                val code = p.waitFor()
+                sb.append("Engine installed: ").append(files).append(" files\n")
+                sb.append("glibc: ").append(out.trim()).append(" (exit ").append(code).append(")")
+            } catch (e: Exception) {
+                sb.append("Install FAILED: ").append(e.message)
+            }
+            runOnUiThread { status.text = sb.toString() }
+        }.start()
     }
 }
