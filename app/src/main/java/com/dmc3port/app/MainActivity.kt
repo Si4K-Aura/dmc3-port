@@ -58,6 +58,8 @@ class MainActivity : Activity() {
 
         val test = Button(this).apply { text = "System info + exec test" }
         test.setOnClickListener { runExecTest() }
+        val glibcBtn = Button(this).apply { text = "glibc test" }
+        glibcBtn.setOnClickListener { runGlibcTest() }
         val start = Button(this).apply { text = "Start" }
         start.setOnClickListener { onStartClicked() }
         status = TextView(this).apply { textSize = 16f }
@@ -74,6 +76,7 @@ class MainActivity : Activity() {
             addView(gpuGroup)
             addView(start)
             addView(test)
+            addView(glibcBtn)
             addView(status)
         }
         setContentView(ScrollView(this).apply { addView(layout) })
@@ -158,6 +161,38 @@ class MainActivity : Activity() {
             sb.append("exec: ").append(out.trim()).append(" (exit ").append(code).append(")")
         } catch (e: Exception) {
             sb.append("exec FAILED: ").append(e.message)
+        }
+        status.text = sb.toString()
+    }
+
+    private fun runGlibcTest() {
+        val src = File("/storage/emulated/0/Download/dmc3-runtime")
+        val root = File(filesDir, "glibc")
+        val lib = File(root, "lib")
+        val bin = File(root, "bin")
+        lib.mkdirs()
+        bin.mkdirs()
+        val sb = StringBuilder()
+        try {
+            for (name in listOf("ld-linux-aarch64.so.1", "libc.so.6", "libm.so.6")) {
+                File(src, name).copyTo(File(lib, name), overwrite = true)
+            }
+            File(src, "getconf").copyTo(File(bin, "getconf"), overwrite = true)
+            val loader = File(lib, "ld-linux-aarch64.so.1")
+            loader.setExecutable(true)
+            File(bin, "getconf").setExecutable(true)
+            val pb = ProcessBuilder(
+                loader.absolutePath, "--library-path", lib.absolutePath,
+                File(bin, "getconf").absolutePath, "GNU_LIBC_VERSION"
+            ).redirectErrorStream(true)
+            pb.environment().remove("LD_PRELOAD")
+            pb.environment().remove("LD_LIBRARY_PATH")
+            val p = pb.start()
+            val out = p.inputStream.bufferedReader().readText()
+            val code = p.waitFor()
+            sb.append("glibc: ").append(out.trim()).append(" (exit ").append(code).append(")")
+        } catch (e: Exception) {
+            sb.append("glibc test FAILED: ").append(e.message)
         }
         status.text = sb.toString()
     }
