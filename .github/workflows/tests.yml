@@ -1,0 +1,17 @@
+name: Build test programs
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'engine/tests/**'
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-i686
+      - run: i686-w64-mingw32-g++ -O2 -static -static-libgcc -static-libstdc++ -o d3d9test.exe engine/tests/d3d9test.cpp -ld3d9
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d3d9test
+          path: d3d9test.exe
